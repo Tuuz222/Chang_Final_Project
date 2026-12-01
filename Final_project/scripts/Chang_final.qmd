@@ -5,23 +5,213 @@ format: html
 editor: visual
 ---
 
-## Quarto
+A clear question or data story. Your outputs should work together to answer a question or communicate a coherent scientific story. • A stand-alone public GitHub repository in the OCN 682 organization with the code, appropriate data, metadata, documentation, and rendered output needed to understand the project. • At least three substantive outputs that contribute to the story. Outputs may include figures, maps, tables, animations, interactive visualizations, model summaries, or reusable functions. Three minor variations of the same plot do not count as three distinct outputs. • At least one output that requires meaningful data transformation, integration, iteration, modeling, or other processing beyond simply plotting raw variables. • A reproducible workflow. Someone cloning your repository should be able to reproduce the main project output by following the README. • Publication-quality communication. Figures, tables, maps, dashboards, or other outputs should be accurate, legible, appropriately labeled, and designed for the intended audience. • Independent R coding. The project should demonstrate your own ability to write, debug, organize, and explain your code. You are not permitted to use any form of AI for your independent project.
 
-Quarto enables you to weave together content and executable code into a finished document. To learn more about Quarto see <https://quarto.org>.
-
-## Running Code
-
-When you click the **Render** button a document will be generated that includes both content and the output of embedded code. You can embed code like this:
+Final presentation Your 8–10 minute presentation should: • briefly introduce the dataset and why it is interesting • state the question(s) or story you intended to address • explain the major steps in your reproducible workflow • show and interpret the most important outputs • identify at least one challenge, decision, or lesson from the analysis • stay within the required time and be prepared to answer questions Your presentation format does not need to be the same as your project format. For example, a student who builds a dashboard or Shiny app may use slides for the talk and briefly demonstrate the interactive product.
 
 ```{r}
-1 + 1
+library(raster)
+library(sf)
+library(habtools)
+library(ggplot2)
+library(Rvcg)
+library(plyr)
+library(dplyr)
+library(tidyverse)
+library(lubridate)
+library(plotly)
+library(here)
+library(maps)
+library(mapdata)
+library(mapproj)
+library(leaflet)
+library(tidygeocoder)
+library(leafpop)
+library(knitr)
+library(kableExtra)
 ```
 
-You can add options to executable code like this
+## Background Information
+
+
+Data was collected from Kāneʻohe Bay, specifically, right outside of Moku o Loʻe.
 
 ```{r}
-#| echo: false
-2 * 2
+geo("Moku o Loe", method = "osm")
+
+mokuoloe <- tibble::tibble(
+  place = "Moku o Loʻe (Coconut Island)",
+  lat   = 21.433,
+  long  = -157.792
+)
+
 ```
 
-The `echo: false` option disables the printing of code (only output is displayed).
+
+```{r}
+#| label: fig-sample_sites
+#| echo: true
+#| fig-cap: Oʻahu algae sampling locations.
+
+leaflet(mokuoloe) |>
+  addProviderTiles(providers$Esri.WorldImagery) |>
+  addMarkers(
+    lng = ~long, lat = ~lat,   # tidygeocoder always returns 'lat' and 'long'
+    label = ~place)            # hover to see place name
+```
+
+
+## Loading in Data
+
+### Initial Raw Data
+
+#### Recruit sizes
+
+```{r}
+
+raw_recruits <- read_csv(here::here("Final_project", "data", "recruit_data.csv"))
+
+```
+#### Orthomosaics
+
+```{r}
+sculpture1_mesh <- vcgPlyRead(here::here("Final_project", "data", "sculpture_1_model_binary.ply"))
+sculpture2_mesh <- vcgPlyRead(here::here("Final_project", "data", "sculpture2.ply"))
+sculpture3_mesh <- vcgPlyRead(here::here("Final_project", "data", "sculpture3_binary.ply"))
+sculpture4_mesh <- vcgPlyRead(here::here("Final_project", "data", "sculpture4.ply"))
+```
+
+
+### Cleaning up raw data
+
+Getting rid of extra columns for recruits: 
+
+```{r}
+clean_recruits <- raw_recruits |>
+  select("recruit_ID", "sculpture", "size_mm", "exposure")|>
+   mutate(sculpture = recode(sculpture,
+    "mushroom_2" = "sculpture1",
+    "dome_1"     = "sculpture2",
+    "mushroom_1" = "sculpture3",
+    "dome_2"     = "sculpture4"
+  ))
+
+clean_recruits
+```
+
+Combine meshes:
+
+```{r}
+meshes <- list(sculpture1_mesh, sculpture2_mesh, sculpture3_mesh, sculpture4_mesh)
+```
+
+
+## Calculations:
+
+```{r}
+# Surface area
+sa <- sapply(meshes, surface_area)
+
+# Volume
+vol <- sapply(meshes, vcgVolume)
+
+# Planar area
+pa <- sapply(meshes, planar)
+
+# Rugosity
+rugosity <- sapply(meshes, rg)
+
+# Height
+height <- sapply(meshes, hr)
+
+# Sphericity
+sph <- sapply(meshes, sphericity)
+
+# Fractal dimension via cube counting
+extent(sculpture1_mesh) # of bounding box
+fd(sculpture1_mesh, method = "cubes", lvec=c(.4, .2, .1, .05, .025, .0125), diagnose=TRUE) 
+
+extent(sculpture2_mesh) # of bounding box
+fd(sculpture2_mesh, method = "cubes", lvec=c(.4, .2, .1, .05, .025, .0125), diagnose=TRUE) 
+
+extent(sculpture3_mesh) # of bounding box
+fd(sculpture3_mesh, method = "cubes", lvec=c(.4, .2, .1, .05, .025, .0125), diagnose=TRUE) 
+
+extent(sculpture4_mesh) # of bounding box
+fd(sculpture4_mesh, method = "cubes", lvec=c(.4, .2, .1, .05, .025, .0125), diagnose=TRUE) 
+```
+
+### Put Calculations into dataset
+
+```{r}
+# Put it all together
+mesh_data <- data.frame(
+  sculpture = paste0("sculpture", 1:4),
+  surface_area = sa,
+  volume = vol,
+  rugosity = rugosity,
+  sphericity = sph,
+  height = height,
+  planar_area = pa
+)
+
+mesh_data
+
+```
+
+### Combine Datasets
+
+```{r}
+combine_structures <- clean_recruits |>
+  left_join(mesh_data, by="sculpture")
+
+combine_structures
+```
+
+
+## Data Visualization
+
+### Tables
+
+```{r}
+#| label: tbl-sculpture
+#| tbl-cap: "Mean and standard deviation of temperature and light in Oregon tide pools"
+
+structure_table <- mesh_data |>
+  mutate(Sculpture = parse_number(sculpture)) |>
+  select(Sculpture, surface_area, volume, rugosity, sphericity, height, planar_area) |>
+  kable(
+    col.names = c("Sculpture", "Surface Area", "Volume", "Rugosity",
+                  "Sphericity", "Height", "Planar Area")
+  ) |>
+  kable_minimal() |>
+  kable_styling(position = "center")
+  
+
+structure_table
+```
+
+
+Create plots
+
+```{r}
+recruit_size<- clean_recruits |>
+  ggplot(aes(x= sculpture, y = size_mm)) + 
+  geom_point(
+    position = position_jitter(width = .2, seed = 0),
+    size = 7, alpha = .5
+  )+
+  labs(x= "Structure Type", y = "Size (mm)")+
+  theme_classic()
+
+recruit_size
+```
+## Create Plot Function
+
+```{r}
+
+## p <- 
+##  ggplot(aes(x=))
+
+```
+

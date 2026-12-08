@@ -9,11 +9,28 @@ A clear question or data story. Your outputs should work together to answer a qu
 
 Final presentation Your 8–10 minute presentation should: • briefly introduce the dataset and why it is interesting • state the question(s) or story you intended to address • explain the major steps in your reproducible workflow • show and interpret the most important outputs • identify at least one challenge, decision, or lesson from the analysis • stay within the required time and be prepared to answer questions Your presentation format does not need to be the same as your project format. For example, a student who builds a dashboard or Shiny app may use slides for the talk and briefly demonstrate the interactive product.
 
+Things I want to add: plot function Saving multiple plots at once?
+
+One really cool figure
+
+A photo
+
+![Screenshot of coral](data/images/coral_screenshot.png)
+
+## Introduction
+
+Coral reefs are declining world wide due to rising global temperatures and other environmental stressors (Donovan et al., 2022). A critical stage in the coral life cycle is larval settlement, which also represents population bottlenecks. Following spawning, coral larvae face high mortality rates when locating suitable substrates that support settlement and metamorphosis(Turnland et al., 2025). Characteristics of these settlement habitats can influence recruitment and survival(Reichert et al., 2025), thus aiding the recovery of coral populations.
+
+Structural reef complexity is an important component of coral reef ecosystems and is often associated with greater coral cover and biodiversity (Nugraha et al., 2020). Metrics such as rugosity and fractal dimension are dimensional measures that can be used to quantify surface and structural complexity. Underwater structures designed to mimic aspects of natural reefs could provide intel to investigate how differences in form can influence coral settlement.
+
+In this project, our group assessed four underwater sculptures with different shapes and designs following one year of deployment. The aim of this study was to determine whether rugosity and fractal dimension were correlated to juvenile coral abundance and size accross the four underwater sculptures. By evaluating these relationships, we hope to better understand how the physical complexity of artificial reef can influence coral recruitment, and inform the design of future restoration efforts.
+
 ```{r}
 library(raster)
 library(sf)
 library(habtools)
 library(ggplot2)
+library(plotly)
 library(Rvcg)
 library(plyr)
 library(dplyr)
@@ -29,10 +46,10 @@ library(tidygeocoder)
 library(leafpop)
 library(knitr)
 library(kableExtra)
+library(PNWColors)
 ```
 
 ## Background Information
-
 
 Data was collected from Kāneʻohe Bay, specifically, right outside of Moku o Loʻe.
 
@@ -47,7 +64,6 @@ mokuoloe <- tibble::tibble(
 
 ```
 
-
 ```{r}
 #| label: fig-sample_sites
 #| echo: true
@@ -60,7 +76,6 @@ leaflet(mokuoloe) |>
     label = ~place)            # hover to see place name
 ```
 
-
 ## Loading in Data
 
 ### Initial Raw Data
@@ -72,6 +87,7 @@ leaflet(mokuoloe) |>
 raw_recruits <- read_csv(here::here("Final_project", "data", "recruit_data.csv"))
 
 ```
+
 #### Orthomosaics
 
 ```{r}
@@ -81,10 +97,9 @@ sculpture3_mesh <- vcgPlyRead(here::here("Final_project", "data", "sculpture3_bi
 sculpture4_mesh <- vcgPlyRead(here::here("Final_project", "data", "sculpture4.ply"))
 ```
 
-
 ### Cleaning up raw data
 
-Getting rid of extra columns for recruits: 
+Getting rid of extra columns for recruits:
 
 ```{r}
 clean_recruits <- raw_recruits |>
@@ -104,7 +119,6 @@ Combine meshes:
 ```{r}
 meshes <- list(sculpture1_mesh, sculpture2_mesh, sculpture3_mesh, sculpture4_mesh)
 ```
-
 
 ## Calculations:
 
@@ -126,19 +140,6 @@ height <- sapply(meshes, hr)
 
 # Sphericity
 sph <- sapply(meshes, sphericity)
-
-# Fractal dimension via cube counting
-extent(sculpture1_mesh) # of bounding box
-fd(sculpture1_mesh, method = "cubes", lvec=c(.4, .2, .1, .05, .025, .0125), diagnose=TRUE) 
-
-extent(sculpture2_mesh) # of bounding box
-fd(sculpture2_mesh, method = "cubes", lvec=c(.4, .2, .1, .05, .025, .0125), diagnose=TRUE) 
-
-extent(sculpture3_mesh) # of bounding box
-fd(sculpture3_mesh, method = "cubes", lvec=c(.4, .2, .1, .05, .025, .0125), diagnose=TRUE) 
-
-extent(sculpture4_mesh) # of bounding box
-fd(sculpture4_mesh, method = "cubes", lvec=c(.4, .2, .1, .05, .025, .0125), diagnose=TRUE) 
 ```
 
 ### Put Calculations into dataset
@@ -168,7 +169,6 @@ combine_structures <- clean_recruits |>
 combine_structures
 ```
 
-
 ## Data Visualization
 
 ### Tables
@@ -191,8 +191,9 @@ structure_table <- mesh_data |>
 structure_table
 ```
 
+## Create plots
 
-Create plots
+Looking at the raw data.
 
 ```{r}
 recruit_size<- clean_recruits |>
@@ -204,14 +205,102 @@ recruit_size<- clean_recruits |>
   labs(x= "Structure Type", y = "Size (mm)")+
   theme_classic()
 
-recruit_size
+ggplotly(recruit_size)
 ```
-## Create Plot Function
+
+Correlation between exposure?
+
+```{r}
+recruit_exposure<- clean_recruits |>
+  ggplot(aes(x= exposure, y = size_mm)) +
+  geom_point(
+    position = position_jitter(width = .2, seed = 0),
+    size = 7, alpha = .5
+  )+
+  labs(x= "Exposure", y = "Size (mm)")+
+  theme_classic()
+
+ggplotly(recruit_exposure)
+
+```
+
+```{r}
+recruit_rugosity <- combine_structures |>
+  ggplot(aes(x= rugosity, y = size_mm)) +
+  geom_point(
+    position = position_jitter(width = .2, seed = 0),
+    size = 7, alpha = .5
+  )+
+  labs(x= "Rugosity", y = "Size (mm)")+
+  theme_classic()
+
+ggplotly(recruit_rugosity)
+
+```
+
+### Create Plot Function
+
+Comparing recruit size vs exposure per sculpture
 
 ```{r}
 
-## p <- 
-##  ggplot(aes(x=))
+
+plot_exposure <- function(data = clean_recruits, sculpture_name) {
+  df <- data |> filter(sculpture == sculpture_name)
+
+  pal <- pnw_palette("Lake", 2, type = "discrete") # specific color palette **aesthetic**
+
+  ggplot(df, aes(x = exposure, y = size_mm, fill = exposure, color = exposure)) +
+    geom_boxplot(alpha = 0.4) +
+    geom_jitter(width = 0.15, size = 2) +
+    scale_fill_manual(values = pal, guide = "none") +
+    scale_color_manual(values = pal, guide = "none") +
+    labs(
+      title = sculpture_name,
+      x = "Exposure",
+      y = "Recruit size (mm)"
+    ) +
+    theme_bw()
+}
+
+plot_exposure(sculpture_name = "sculpture1")
+
 
 ```
 
+```{r}
+plot_exposure(sculpture_name = "sculpture2")
+```
+
+
+```{r}
+
+sculpture_exposure <- combine_structures |>
+  group_by(sculpture, rugosity, height, exposure) |>
+  summarise(n = n(), .groups = "drop")
+
+fun <- ggplot(sculpture_exposure,
+       aes(x = rugosity, y = height, size = n, color = exposure)) +
+  geom_point(alpha = 0.8) +
+  labs(x= "Rugosity", y = "Height (mm)")+
+  scale_color_manual("Exposure",
+                     values = pnw_palette("Lake", 2)) +
+  scale_size("Recruits", range = c(5, 15)) +
+  theme_bw()
+
+ggplotly(fun)
+```
+
+## Discussion
+
+We found that the mushroom-shaped sculptures (sculpture 1 and sculpture 3) tended to have larger juvenile coral recruits, while dome-shaped sculptures (sculpture 2 and 4) tended to have smaller coral recruits (Figure 1). This finding could be due to the mushroom-shaped sculptures displaying higher average rugosity and fractal dimension (Table 1). Since rugosity and fractal dimension are indicators of habitat complexity, juvenile recruits may prefer to settle on artificial reef sculptures with higher rugosity and fractal dimension because they are more protected from mortality pressures such as predation, wave energy, etc. Recruits that settle on sculptures with higher complexity measures may therefore have greater survival success during this critical development stage and are able to grow larger. However, we also found that juvenile recruit abundance did not display a perceptible pattern across sculpture type. While mushroom-shaped sculpture 3 had the highest amount of recruits, dome-shaped sculpture 2 had the second highest recruit abundance (Figure 2). Mushroom- shaped sculpture 1 had third highest recruit abundance, and dome-shaped sculpture 4 had the lowest recruit abundance. Therefore, more data is needed to determine the relationship between sculpture complexity and juvenile recruit abundance. Juvenile recruits with smaller body size tended to be found on protected sculpture surfaces (Figure \_). This finding indicates that during settlement, coral larvae prefer to settle on substrate that is shielded from mortality pressures, such as in crevices or under overhangs. However, settling on protected surfaces may have a trade-off with light availability. Recruits on exposed surfaces had larger body size on average, so larvae that settle on exposed surfaces may be able to grow larger due to the increased light availability despite exposed surfaces posing greater mortality risks.
+
+## References
+
+Donovan, M. K., Alves, C., Burns, J., Drury, C., Meier, O. W., Ritson-Williams, R., Cunning, R., Dunn, R. P., Goodbody-Gringley, G., Henderson, L. M., Knapp, I. S., Levy, J., Logan, C. A., Mudge, L., Sullivan, C., Gates, R. D., & Asner, G. P. 2022. From polyps to pixels: Understanding coral reef resilience to local and global change across scales. Landscape Ecology, 38(3), 737–752.
+
+Nugraha, W.A., Mubarak, F., Husaini, E., Evendi, H. 2020. The Correlation of Coral Reef Cover and Rugosity with Coral Reef Fish Density in East Java Waters. Jurnal Ilmiah Perikanan Dan Kelautan \[Surabaya\], 12(1), 131–39.
+
+Reichert, J., Hendrikje, J., Rottmueller, M., Nims, A.D., Rova, L.H., Drury, C., Madin, J.2026. Cylindrical, Pylon-like Structures with Helix Recesses Enhance Coral Larval Recruitment.” Ecological Engineering, 226(107912). h
+
+Turnlund, A. C., O’Brien, P. A., Rix, L., Webster, N., Lurgi, M., & Vanwonterghem, I. 2025. Understanding the role of micro-organisms in the settlement of coral larvae through community ecology. Marine Biology, 172(3).
